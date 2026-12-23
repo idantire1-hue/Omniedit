@@ -1,0 +1,30 @@
+name: mac-build
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          mkdir -p out
+          for z in *.zip; do unzip -oq "$z"; done
+          export PATH="$PATH:${PUB_CACHE:-$HOME/.pub-cache}/bin"
+          run() { echo "== $1" >> out/report.txt; if bash -c "$1" > log.txt 2>&1; then echo PASS >> out/report.txt; else echo FAIL >> out/report.txt; tail -n 60 log.txt >> out/report.txt; fi; }
+          run "bash setup.sh"
+          run "brew install ffmpeg"
+          run "cargo test -p omni_core_rs"
+          run "cd apps/omni_edit_flutter && flutter build macos --debug"
+          run "open apps/omni_edit_flutter/build/macos/Build/Products/Debug/*.app && sleep 30 && screencapture -x out/screen.png"
+      - if: always()
+        run: |
+          cd out
+          git init -q -b results
+          git add .
+          git -c user.name=ci -c user.email=ci@example.com commit -qm results
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" results
